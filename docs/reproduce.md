@@ -3,7 +3,7 @@
 ## 不训练也能查看
 
 ```bash
-git clone https://github.com/jkl-ddl/humanoid-robotics-portfolio.git
+git clone https://github.com/wuhongwei-szu/humanoid-robotics-portfolio.git
 cd humanoid-robotics-portfolio
 python -m pip install -r requirements-showcase.txt
 python scripts/build_showcase.py
@@ -13,13 +13,13 @@ python scripts/build_showcase.py
 
 ## 本人：完整材料恢复
 
-公开展示库与 [私有恢复库](https://github.com/jkl-ddl/humanoid-robotics-reproduction) 配合使用。先登录本人的 GitHub 账号，再按恢复库 README 下载固定 Release。恢复包包含选定 checkpoint、匹配 prior/归一化、参考动作、必要源码适配、运行参数和原始日志；不能只拿一个 `.pt` 配最新主分支就认为能复现。
+公开展示库与 [私有恢复库](https://github.com/wuhongwei-szu/humanoid-robotics-reproduction) 配合使用。先登录本人的 GitHub 账号，再按恢复库 README 下载固定 Release。恢复包包含选定 checkpoint、匹配 prior/归一化、参考动作、必要源码适配、运行参数和原始日志；不能只拿一个 `.pt` 配最新主分支就认为能复现。
 
 私有归档不是为了隐藏贡献，而是避免公开重新分发许可未确认的同伴材料和受限参考数据。没有该权限的人可以查看全部公开演示、曲线与适配代码，也可使用官方框架和自己有权使用的数据做新的实验。
 
 大型模型/动作包使用版本化 Release，不塞进 Git 历史。第三方模拟器、人体模型和运行库从官方渠道按指定版本安装；它们各自的授权条件仍然适用。[GitHub Release 说明](https://docs.github.com/en/repositories/releasing-projects-on-github/about-releases)
 
-当前默认索引为`restore-20261004-walk12`：四个核心包已实际重新下载并核对，下载后的36991通过1000步转向和原500步直行门槛。模型/动作大包是版本快照，后续在线验证与顺时针补充在恢复库Git，最新展示及镜头参数在本展示库Git；两库配合恢复，不覆盖旧Release。具体执行范围和Native安装复用限制见恢复库[RESTORE_VALIDATION.md](https://github.com/jkl-ddl/humanoid-robotics-reproduction/blob/main/RESTORE_VALIDATION.md)。
+当前默认索引为`restore-20261004-walk12`：四个核心包已实际重新下载并核对，下载后的36991通过1000步转向和原500步直行门槛。模型/动作大包是版本快照，后续在线验证与顺时针补充在恢复库Git，最新展示及镜头参数在本展示库Git；两库配合恢复，不覆盖旧Release。具体执行范围和Native安装复用限制见恢复库[RESTORE_VALIDATION.md](https://github.com/wuhongwei-szu/humanoid-robotics-reproduction/blob/main/RESTORE_VALIDATION.md)。
 
 ## 实际用过的三条运行路线
 

@@ -6,12 +6,17 @@ param(
 )
 $ErrorActionPreference = "Stop"
 New-Item -ItemType Directory -Force -Path $Root | Out-Null
+function Invoke-Git {
+  & git @args
+  # Native process failures are not exceptions on every PowerShell version.
+  if ($LASTEXITCODE -ne 0) { throw "git failed with exit code $LASTEXITCODE; incomplete checkouts retained under $Root" }
+}
 function Get-PinnedRepo([string]$Url, [string]$Name, [string]$Commit) {
   $dest = Join-Path $Root $Name
   if (Test-Path $dest) { throw "Refusing to reuse existing checkout: $dest" }
-  git clone $Url $dest
-  git -C $dest checkout --detach $Commit
-  git -C $dest status --short --branch
+  Invoke-Git clone $Url $dest
+  Invoke-Git -C $dest checkout --detach $Commit
+  Invoke-Git -C $dest status --short --branch
 }
 Get-PinnedRepo "https://github.com/zju3dv/GVHMR.git" "GVHMR" $GvhMrCommit
 Get-PinnedRepo "https://github.com/YanjieZe/GMR.git" "GMR" $GmrCommit

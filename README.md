@@ -52,9 +52,9 @@ GIF 是原始回放视频的预览，不是生成动画。完整 MP4、抽帧和
 - [关键适配代码](code/)：T800 资产/动作尺度、转向配置、确定性评估、动作数据映射和策略状态渲染。
 - [恢复与运行说明](docs/reproduce.md)：看视频、重画曲线、下载完整材料、恢复回放与重新训练。
 - [视频到机器人原管线代码](code/pipeline/)：迁入原有源码固定、环境与数据检查工具；旧仓库作为后台存档，不再拆成重复公开项目。
-- [本人完整恢复归档](https://github.com/jkl-ddl/humanoid-robotics-reproduction)：私有 Release 保存匹配的源码、参考动作、选定模型和原始日志；避免把许可未确认的数据混入公开仓库。访问需本人的 GitHub 权限。
+- [本人完整恢复归档](https://github.com/wuhongwei-szu/humanoid-robotics-reproduction)：私有 Release 保存匹配的源码、参考动作、选定模型和原始日志；避免把许可未确认的数据混入公开仓库。访问需本人的 GitHub 权限。
 
-当前`restore-20261004-walk12`四个核心包已从GitHub重新下载、核对SHA256并安全解压；下载后的36991再次完成1000步转向和500步固定0.75m/s验收，原直行门槛仍通过。验证记录见恢复库[RESTORE_VALIDATION.md](https://github.com/jkl-ddl/humanoid-robotics-reproduction/blob/main/RESTORE_VALIDATION.md)。SMP运行镜像从官方基础镜像和在线依赖重建；Native Isaac仍复用已有安装，不声称全新电脑依赖安装已经测试。
+当前`restore-20261004-walk12`四个核心包已从GitHub重新下载、核对SHA256并安全解压；下载后的36991再次完成1000步转向和500步固定0.75m/s验收，原直行门槛仍通过。验证记录见恢复库[RESTORE_VALIDATION.md](https://github.com/wuhongwei-szu/humanoid-robotics-reproduction/blob/main/RESTORE_VALIDATION.md)。SMP运行镜像从官方基础镜像和在线依赖重建；Native Isaac仍复用已有安装，不声称全新电脑依赖安装已经测试。
 
 本仓库是成果入口与小规模实验记录，不把几个配置文件包装成完整训练框架。模拟器、受限人体模型和第三方运行库按固定版本从官方渠道安装，不随包重新分发。
 
