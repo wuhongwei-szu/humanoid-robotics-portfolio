@@ -1,0 +1,4 @@
+condition,initial_sha256,requested_steps,continuous_steps,first_stop_step,stop_terms,contact_status,contact_points,body_pairs,projected_mps,bias_mps,projected_mae_mps,velocity_error_mps,single_steps,height_corr,slip_l_mps,slip_r_mps,clearance_l_m,clearance_r_m,straight_gait_limits
+reference-s1004,b3ac605e90e800f2a370f4c28ca63988fb0ae8121141ea352c5b30a324bbb597,500,58,58,self_collision,matched,1,LINK_FOOT_L+LINK_FOOT_R,,,,,,,,,,,
+direct-s1004,b3ac605e90e800f2a370f4c28ca63988fb0ae8121141ea352c5b30a324bbb597,750,58,58,self_collision,matched,1,LINK_FOOT_L+LINK_FOOT_R,,,,,,,,,,,
+ramp-s1004,b3ac605e90e800f2a370f4c28ca63988fb0ae8121141ea352c5b30a324bbb597,750,750,,,,,,0.8070589354634286,0.05705893546342855,0.11843253606557846,0.20485326593369246,458,-0.8628171514734917,0.09167780265243193,0.10251404262658391,0.08265621364116667,0.09497726187109945,True

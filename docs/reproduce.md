@@ -1,54 +1,76 @@
-# 看成果、恢复材料、重新运行
+# 从回放到策略运行
 
-## 不训练也能查看
+## 先用公开数据
+
+仓库根目录内运行。以下四个检查只需要 Python 3.11 和 NumPy。它们读取已公开的轨迹和表格，不会启动模拟器。
 
 ```bash
-git clone https://github.com/wuhongwei-szu/humanoid-robotics-portfolio.git
-cd humanoid-robotics-portfolio
-python -m pip install -r requirements-showcase.txt
-python scripts/build_showcase.py
+python -m pip install "numpy>=1.24"
+python scripts/check_replays.py --foot-speeds --export playback.json
+python scripts/summarize_steering_panel.py evidence/steering_panel --from-csv
+python scripts/summarize_starts.py --from-csv evidence/steering_panel/start-pairs.csv
+python scripts/audit_routes.py evidence/route-eval --from-export
 ```
 
-默认命令从公开 CSV 重画训练曲线。[七段完整 MP4](../media/) 保留原始时间轴。首页只加载用到的四张动图，单独的直行、顺时针转向和变速对照仍可直接播放原视频。
+- [速度和接触](../scripts/check_replays.py)重算 3 条历史轨迹的 2,500 步记录。默认导出保留原字段，`--foot-speeds` 另带左右脚接触时的水平速度。
+- [转向和起步](../evidence/steering_panel/)按起点配对，分开报告走完和步态通过。
+- [正方形路线](../evidence/route-eval/)核对 40 次结果、进圆次序、抽样位置和配对。只想看画面可以打开[交互回放](https://wuhongwei-szu.github.io/wuhongwei-szu/p/t800/#routes)。
+
+要重画训练曲线、运行全部脚本测试或更新预览，再安装展示依赖。
 
 ```bash
-python scripts/check_replays.py
+python -m pip install -r requirements-showcase.txt
+python -m unittest discover -s scripts
+python scripts/build_showcase.py
 python scripts/build_showcase.py --previews-only
 ```
 
-第一条从三份 T800 轨迹重算速度、接触和脚滑，添加 `--export playback.json` 可导出网页使用的逐步记录。第二条根据[视频索引](../evidence/artifact_index.json)核对原片，按原时间段重建全部七张动图和七张 12 帧拼图。它只写入 `media/` 中的预览，不会重画曲线或运行策略。
+默认从公开 CSV 重画训练曲线。`--previews-only` 根据[索引](../evidence/artifact_index.json)核对[七段完整 MP4](../media/)，按原时间段重建七张动图和七张 12 帧拼图。只有四张动图用于首页。以上两条绘图命令会更新本地展示文件。`--collect` 供已有原始目录时收集训练日志和视频。
 
-## 本人：完整材料恢复
+## 用已恢复的模型重新跑
 
-公开展示库与 [私有恢复库](https://github.com/wuhongwei-szu/humanoid-robotics-reproduction) 配合使用。先登录本人的 GitHub 账号，再按恢复库 README 下载固定 Release。恢复包包含选定 checkpoint、匹配 prior/归一化、参考动作、必要源码适配、运行参数和原始日志；不能只拿一个 `.pt` 配最新主分支就认为能复现。
+下面的步骤需要相应数据的访问权限。恢复包 `restore-20261004-walk12` 保存了模型、动作先验、归一化文件、源码快照和日志。按恢复仓库的说明取回四个核心包，默认恢复到本仓库旁的 `robotics-restore`。个人归档另外保留早期模型和历史资料。上游模拟器、人体模型和第三方运行库需要单独安装并遵守各自许可。
 
-私有归档不是为了隐藏贡献，而是避免公开重新分发许可未确认的同伴材料和受限参考数据。没有该权限的人可以查看全部公开演示、曲线与适配代码，也可使用官方框架和自己有权使用的数据做新的实验。
-
-大型模型/动作包使用版本化 Release，不塞进 Git 历史。第三方模拟器、人体模型和运行库从官方渠道按指定版本安装；它们各自的授权条件仍然适用。[GitHub Release 说明](https://docs.github.com/en/repositories/releasing-projects-on-github/about-releases)
-
-当前默认索引为`restore-20261004-walk12`：四个核心包已实际重新下载并核对，下载后的36991通过1000步转向和原500步直行门槛。模型/动作大包是版本快照，后续在线验证与顺时针补充在恢复库Git，最新展示及镜头参数在本展示库Git；两库配合恢复，不覆盖旧Release。具体执行范围和Native安装复用限制见恢复库[RESTORE_VALIDATION.md](https://github.com/wuhongwei-szu/humanoid-robotics-reproduction/blob/main/RESTORE_VALIDATION.md)。
-
-## 实际用过的三条运行路线
-
-| 工作 | 历史运行路线 | 恢复时保持什么 |
+| 实验 | 训练或验证环境 | 复跑时要匹配的内容 |
 | --- | --- | --- |
-| G1 视频动作跟踪 | Linux / Docker，BeyondMimic 与 Isaac Lab；最终 CPU PhysX 恢复验证 | 原管线版本、选定模型/参考动作、固定第40帧和验证条件 |
-| T800 行走/转向 | 本机 Docker Desktop，SMP / MjLab，512环境 | T800化源码、匹配prior、25关节/EE映射、目标指令与50步切换 |
-| T800 庆祝/出拳 | Windows Native Isaac Sim 5.1，1024环境，seed42 | EngineAI/IsaacLab源码快照、Torch/RSL版本、动作/模型与reset缓存刷新 |
+| G1 羽毛球风格动作 | Linux、BeyondMimic、Isaac Lab。最终验证使用 CPU PhysX | [原管线版本](../code/pipeline/)、模型、参考动作、起始帧 40 和原终止条件 |
+| T800 行走与转向 | Docker、SMP、MjLab。调参训练用 512 个并行环境 | 选定的 36991 模型、walk12 末端映射和归一化、25 个关节、动作尺度 |
+| T800 庆祝与出拳 | Windows Native Isaac Sim 5.1。训练用 1,024 个并行环境 | EngineAI、Isaac Lab、PyTorch、RSL-RL 版本，参考动作和复位后的缓存刷新 |
 
-不能将本机 512/1024 环境标作统一服务器 4096 环境训练；最初的行走 warm-start 是同伴的服务器交付。
+行走基线由同伴从服务器提供。此处复现用本机 RTX 5060 Laptop GPU，每次只跑一个仿真环境。动作跟踪使用已有的固定起点回放做[逐帧复算](../evidence/tracking/)。重新跑跟踪策略时，从匹配的 EngineAI 根目录启动，T800 的 USD 资源依赖相对路径。[训练配置](training.md)保留了各任务的调用方式。
 
-## 源码入口
+### 批量走路与跟踪路径
 
-- 视频动作管线：[迁入的原管线代码](../code/pipeline/)，保留固定上游版本。旧仓库Git/LFS和原始资料进入私有备份；公开入口不要求访问已收起的旧项目。
-- 机器人与转向关键适配：[code](../code/README.md)。这些是项目特定文件，不是完整上游 fork；完整适配源码使用恢复包。
-- 固定起点动作验证：[eval_t800_tracking.py](../code/eval_t800_tracking.py)，保留失败终止，明确随机扰动关闭与延长 time-out 的条件。
-- 策略状态重渲染：[render_policy_states.py](../code/render_policy_states.py)。不需要训练，但需要官方 XML/mesh/texture 和匹配关节名称。不能把重渲染称作 MuJoCo 重新执行策略的 sim2sim。
-- 曲线：[build_showcase.py](../scripts/build_showcase.py)。默认从公开 CSV 重画；`--collect` 仅用于把本机已有日志/视频收集成展示文件，不触发训练。
-- 训练配置/命令：[training.md](training.md)，集中列出四项实际覆盖、公开入口及需要授权材料的区别。
+使用 PowerShell 7，在仓库根目录执行。Docker Desktop 需要能运行 Linux GPU 容器。已有匹配镜像时可以跳过构建并用 `-Image` 指定镜像名。启动器核对权重、先验和归一化文件，只读挂载模型和源码。首次使用会在恢复目录的 `new-evaluation/warp-cache` 编译并缓存仿真内核。
 
-Native tracking须从匹配的EngineAI仓库根目录启动，因为T800 USD使用相对路径。恢复库的`run_action.ps1`已处理工作目录；从其他目录直接调用脚本会在模型执行前报`USD file not found`，不应因此改资产、训练配置或终止阈值。
+```powershell
+docker build -t t800-smp-runtime:restore -f environment/Dockerfile.smp environment
+$root = (Resolve-Path ../robotics-restore).Path
+./scripts/run_panel.ps1 -RestoreRoot $root -Panel squares -PlanOnly
+./scripts/run_panel.ps1 -RestoreRoot $root -Panel squares -OutputDir ../square-rerun
+python scripts/audit_routes.py ../square-rerun/results --output-dir ../square-summary
+```
 
-## 复现承诺的范围
+`-PlanOnly` 只列出完整参数。实际运行需使用新目录。每个条件独立进程，先将计划写入 `results/plan.json`，之后保存第一次终止前的有效轨迹、首个终止事件和逐步指标。查看 `results/*.log` 可定位单次运行错误。输出汇总也使用新目录。相同初始状态可以配对，GPU 回放可能在后续动作中出现数值差异。
 
-在线归档使选定模型和相配数据不依赖旧电脑的文件路径；恢复验证应报告使用了什么平台和哪些入口。重新训练是随机过程，不能保证逐字节重建同一个 checkpoint。没有声称从公开视频即可恢复受限人体模型，也没有声称这些策略可直接上实机。
+| 参数 | 次数 | 原始轨迹的复核脚本 |
+| --- | ---: | --- |
+| `turns` | 28 | `python scripts/summarize_steering_panel.py ../turns/results --output-dir ../turns-summary` |
+| `start-check`、`starts` | 3、40 | `python scripts/summarize_starts.py ../starts/results --csv ../starts.csv` |
+| `square-check`、`squares` | 8、40 | `python scripts/audit_routes.py ../square-rerun/results --output-dir ../square-summary` |
+| `preview-check`、`previews` | 8、80 | `python scripts/audit_routes.py ../previews/results --output-dir ../preview-summary` |
+
+表中路径对应各自选择的 `-OutputDir`。检查组供调试，独立对照使用新起点。单条历史复验入口仍为 [run_steering.ps1](../scripts/run_steering.ps1)。
+
+### 用记录的姿态渲染
+
+使用单独的 Python 3.11 环境，准备配套 Native SDK 的 `serial_t800.xml` 及同版本几何文件。假设 XML 与模型文件夹在同一目录树，先把 `$xml` 指向 XML 的实际位置。下例用支持中文的本机字体。
+
+```powershell
+python -m pip install numpy pillow imageio imageio-ffmpeg mujoco==3.3.2
+$xml = (Resolve-Path ../t800/xml/serial_t800.xml).Path
+python code/render_policy_states.py --rollout evidence/steering_policy_states.npz --xml $xml --output turn.mp4 --width 768 --height 576 --fps 50 --camera-distance 2.90 --camera-height-offset -0.17 --web-preview
+python scripts/render_route_pair.py --panel ../square-rerun/results --seed 3001 --direction ccw --xml $xml --font "$env:WINDIR/Fonts/msyh.ttc" --output paired.mp4
+```
+
+网页步态视频按每秒 50 帧显示原始姿态。两条路线的回放共用视角和时间轴，先结束的一侧只在末帧定格，不拼接重置后的动作。此步骤只重画已记录的结果。在另一个物理引擎执行策略需要单独验证。

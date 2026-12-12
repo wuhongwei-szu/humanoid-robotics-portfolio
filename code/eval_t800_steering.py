@@ -21,13 +21,22 @@ COMMANDS = (
   ("backward_0.75", math.pi, 0.75),
   ("right_0.75", -math.pi / 2, 0.75),
 )
+# The fixed 0.75 m/s target can also follow a slower lead-in. It is not
+# part of the historical five-segment default.
+NAMED_COMMANDS = (*COMMANDS, ("forward_0.75", 0.0, 0.75))
 
 
-def select_commands(names: list[str] | None) -> tuple[tuple[str, float, float], ...]:
+def select_commands(
+  names: list[str] | None, fixed_forward_speed: float | None = None,
+) -> tuple[tuple[str, float, float], ...]:
   """Return the requested deterministic command segments in caller order."""
+  if fixed_forward_speed is not None:
+    if names is not None or not 0.0 < fixed_forward_speed <= 3.0:
+      raise ValueError("Choose a fixed speed in (0, 3] m/s or named segments")
+    return ((f"forward_{fixed_forward_speed:g}", 0.0, fixed_forward_speed),)
   if names is None:
     return COMMANDS
-  by_name = {command[0]: command for command in COMMANDS}
+  by_name = {command[0]: command for command in NAMED_COMMANDS}
   return tuple(by_name[name] for name in names)
 
 
@@ -50,6 +59,24 @@ def interpolate_command(
     start_angle + alpha * angle_delta,
     start_speed + alpha * (target_speed - start_speed),
   )
+
+
+def command_at(commands, step, block, ramp):
+  segment = min(step // block, len(commands) - 1)
+  name, target_angle, target_speed = commands[segment]
+  if segment == 0:
+    start_angle, start_speed = target_angle, target_speed
+  else:
+    _, start_angle, start_speed = commands[segment - 1]
+  angle, speed = interpolate_command(
+    start_angle,
+    start_speed,
+    target_angle,
+    target_speed,
+    step % block,
+    ramp,
+  )
+  return name, angle, speed
 
 
 def summarize_segment(
@@ -176,16 +203,39 @@ def main() -> None:
   parser.add_argument("--seed", type=int, default=42)
   parser.add_argument("--prior-ee-contract", choices=("configured", "walk12"), default="configured")
   parser.add_argument("--no-video", action="store_true", help="Save real policy states for separate rendering.")
-  parser.add_argument(
+  parser.add_argument("--diagnostics", action="store_true",
+                      help="Record pre-command qpos/qvel and inspect self-contact just before auto-reset.")
+  schedule = parser.add_mutually_exclusive_group()
+  schedule.add_argument("--square", metavar="MODE-DIRECTION",
+                        help="Follow a 3 m square on flat ground, e.g. timed-cw, feedback-ccw or preview-cw.")
+  schedule.add_argument("--fixed-forward-speed", type=float, help="Single +X command in m/s.")
+  schedule.add_argument(
     "--segments",
     nargs="+",
-    choices=[command[0] for command in COMMANDS],
+    choices=[command[0] for command in NAMED_COMMANDS],
     help="Evaluate only the listed command segments, in the given order.",
   )
   args = parser.parse_args()
 
   if args.steps_per_command < 1:
     parser.error("--steps-per-command must be positive")
+  if args.transition_steps < 0:
+    parser.error("--transition-steps cannot be negative")
+  try:
+    commands = select_commands(args.segments, args.fixed_forward_speed)
+  except ValueError as exc:
+    parser.error(str(exc))
+
+  if args.square is not None:
+    import waypoints
+    routes = tuple(dict.fromkeys(waypoints.ROUTES + waypoints.PREVIEW_ROUTES))
+    if (args.square not in routes or args.steps_per_command != 200
+        or args.transition_steps != 0):
+      parser.error("Use one of " + ", ".join(routes) + " without custom segment timing")
+    commands = ((args.square, 0., waypoints.SPEED),)
+    args.steps_per_command = waypoints.LIMIT
+    args.transition_steps = waypoints.RAMP
+    args.diagnostics = True
 
   # Offline replay uses the same schedule and metrics without a simulator.
   import torch
@@ -213,8 +263,10 @@ def main() -> None:
   env_cfg.viewer.width = 960
   env_cfg.viewer.height = 720
   _add_eval_foot_sensors(env_cfg)
+  if args.diagnostics:
+    from steering_contact import attach_contact_recorder
+    attach_contact_recorder(env_cfg)
 
-  commands = select_commands(args.segments)
   total_steps = len(commands) * args.steps_per_command
   if any((args.output_dir / name).exists() for name in ("metrics.json", "rollout_metrics.npz", "policy_states.npz")):
     raise FileExistsError("Refusing to overwrite evaluation evidence")
@@ -274,22 +326,23 @@ def main() -> None:
   states = {name: [] for name in ("joint_pos", "root_pos", "root_quat_wxyz")}
   first_termination = None
   obs = env.get_observations()
+  diagnostics = {}
+  if args.diagnostics:
+    diagnostics["initial_state"] = {
+      key: getattr(raw_env.sim.data, key)[0].detach().cpu().tolist()
+      for key in ("qpos", "qvel")
+    }
+  route = None
+  if args.square is not None:
+    if not math.isclose(float(raw_env.step_dt), 1 / waypoints.HZ, rel_tol=1e-7):
+      raise ValueError("Square test expects a 50 Hz policy")
+    route = waypoints.Square(args.square, tuple(diagnostics["initial_state"]["qpos"][:2]))
   with torch.inference_mode():
     for step in range(total_steps):
-      segment = min(step // args.steps_per_command, len(commands) - 1)
-      name, target_angle, target_speed = commands[segment]
-      if segment == 0:
-        start_angle, start_speed = target_angle, target_speed
+      if route is not None:
+        name, angle, speed = args.square, route.command(), waypoints.SPEED
       else:
-        _, start_angle, start_speed = commands[segment - 1]
-      angle, speed = interpolate_command(
-        start_angle,
-        start_speed,
-        target_angle,
-        target_speed,
-        step % args.steps_per_command,
-        args.transition_steps,
-      )
+        name, angle, speed = command_at(commands, step, args.steps_per_command, args.transition_steps)
       direction = torch.tensor(
         [math.cos(angle), math.sin(angle)], device=env.unwrapped.device
       )
@@ -313,6 +366,8 @@ def main() -> None:
           term for term in env.unwrapped.termination_manager.active_terms
           if bool(env.unwrapped.termination_manager.get_term(term)[0].item())
         ]}
+        if args.diagnostics and "self_collision" in first_termination["terms"]:
+          first_termination["contact_diagnostic"] = raw_env.recorder_manager.get_term("steering_contact").snapshot
         # The failing step has already autoreset. Never export its reset state
         # as part of the continuous trajectory.
         break
@@ -357,6 +412,10 @@ def main() -> None:
         }
       )
 
+      if route is not None and route.observe(states["root_pos"][-1][:2], angle):
+        break
+  if route is not None:
+    diagnostics["square"] = route.report(first_termination is not None)
   env.close()
   metrics = summarize_commands(commands, args.steps_per_command, rows)
   output = {
@@ -374,6 +433,7 @@ def main() -> None:
     "command_observation_max_error": command_observation_max_error,
     "random_command_resampling_disabled": True,
     "segments": metrics,
+    **diagnostics,
   }
   (args.output_dir / "metrics.json").write_text(
     json.dumps(output, ensure_ascii=False, indent=2), encoding="utf-8"

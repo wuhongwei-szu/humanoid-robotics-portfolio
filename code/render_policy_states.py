@@ -24,7 +24,17 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--height", type=int, default=720)
     parser.add_argument("--camera-distance", type=float, default=2.75,
                         help="Display-only camera distance; recorded states are unchanged.")
+    parser.add_argument("--camera-height-offset", type=float, default=0.10,
+                        help="Look at this height in metres relative to the root.")
+    parser.add_argument("--web-preview", action="store_true",
+                        help="Use compact H.264 with progressive playback and no burned-in label.")
     args = parser.parse_args()
+    if not np.isfinite(args.camera_height_offset):
+        parser.error("--camera-height-offset must be finite")
+    if not np.isfinite(args.fps) or args.fps <= 0:
+        parser.error("--fps must be finite and positive")
+    if min(args.width, args.height) < 2 or args.width % 2 or args.height % 2:
+        parser.error("H.264 playback requires positive even dimensions")
     if not np.isfinite(args.camera_distance) or args.camera_distance <= 0:
         parser.error("--camera-distance must be finite and positive")
     return args
@@ -109,10 +119,14 @@ def main() -> None:
         else:
             # EngineAI recording's root_quat is Isaac/MuJoCo wxyz.
             root_quat = data["root_quat"].copy()
-        if "quaternion_order" in data and str(data["quaternion_order"].item()) != "wxyz":
-            raise ValueError("Renderer expects explicitly recorded wxyz quaternions")
+        for key in ("quaternion_order", "root_quaternion_order"):
+            if key in data and str(data[key].item()) != "wxyz":
+                raise ValueError("Renderer expects explicitly recorded wxyz quaternions")
 
-    if not (len(joint_pos) == len(root_pos) == len(root_quat)):
+    if not len(root_pos) or len(set(joint_names)) != len(joint_names):
+        raise ValueError("Expected a nonempty trajectory with unique joint names")
+    if (joint_pos.shape != (len(root_pos), len(joint_names)) or root_pos.shape != (len(root_pos), 3)
+            or root_quat.shape != (len(root_pos), 4)):
         raise ValueError("Rollout arrays have inconsistent frame counts")
     if not np.isfinite(joint_pos).all() or not np.isfinite(root_pos).all() or not np.isfinite(root_quat).all():
         raise ValueError("Rollout contains non-finite state values")
@@ -142,7 +156,8 @@ def main() -> None:
             args.output,
             fps=args.fps,
             codec="libx264",
-            quality=8,
+            quality=5 if args.web_preview else 8,
+            output_params=["-movflags", "+faststart"] if args.web_preview else None,
             macro_block_size=None,
         )
         sheet_ids = set(np.linspace(0, len(joint_pos) - 1, 12, dtype=int).tolist())
@@ -154,18 +169,19 @@ def main() -> None:
                 for dof_index, name in enumerate(joint_names):
                     data.qpos[qpos_addresses[name]] = joint_pos[frame_index, dof_index]
                 mujoco.mj_forward(model, data)
-                camera.lookat[:] = root_pos[frame_index] + np.array([0.0, 0.0, 0.10])
+                camera.lookat[:] = root_pos[frame_index] + np.array([0.0, 0.0, args.camera_height_offset])
                 renderer.update_scene(data, camera=camera)
                 rgb = renderer.render().copy()
-                image = Image.fromarray(rgb)
-                draw = ImageDraw.Draw(image)
-                draw.rectangle((14, 12, 570, 48), fill=(0, 0, 0, 150))
-                draw.text(
-                    (24, 21),
-                    f"{args.label}  {frame_index / args.fps:05.2f}s",
-                    fill=(255, 255, 255),
-                )
-                rgb = np.asarray(image)
+                if not args.web_preview:
+                    image = Image.fromarray(rgb)
+                    draw = ImageDraw.Draw(image)
+                    draw.rectangle((14, 12, 570, 48), fill=(0, 0, 0, 150))
+                    draw.text(
+                        (24, 21),
+                        f"{args.label}  {frame_index / args.fps:05.2f}s",
+                        fill=(255, 255, 255),
+                    )
+                    rgb = np.asarray(image)
                 writer.append_data(rgb)
                 if frame_index in sheet_ids:
                     sheet_frames.append((frame_index, rgb.copy()))

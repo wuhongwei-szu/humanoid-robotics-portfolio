@@ -30,7 +30,7 @@
 - **挑衅**：现有`M_Move7 / Rapid Punch`重映射到T800；最终使用官方完整状态任务
   `Tracking-Flat-T800-v0`，actor140/critic275，action-rate=-0.03，global anchor权重2.0、std0.45。
   原始23.8秒参考和失败阈值未放宽。
-- **羽毛球**：复用GVHMR/GMR/BeyondMimic；处理参考落地并从既有run续训。
+- **羽毛球**　复用 GVHMR、GMR 和 BeyondMimic，从已有训练继续到模型 4493。随后用逐帧修正落地高度的参考动作做固定起点验收，修正后未追加训练。
   末期日志和参数记录seed42、256环境、每500轮保存；这里不把缺失的早期曲线补画出来。
 
 各项的完整指标、残差及静态关节限位检查在[结果说明](results.md)，实际困难与处理在
