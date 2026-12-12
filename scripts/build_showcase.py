@@ -157,44 +157,67 @@ def add_completed_steering(args: argparse.Namespace) -> None:
 
 
 def copy_video(source: Path, name: str, preview_start: float, preview_duration: float) -> dict:
-    import cv2
-    import imageio_ffmpeg
-
     destination = ROOT / "media" / f"{name}.mp4"
     shutil.copyfile(source, destination)
     digest = hashlib.sha256(destination.read_bytes()).hexdigest()
     if digest != hashlib.sha256(source.read_bytes()).hexdigest():
         raise RuntimeError(f"Video copy mismatch: {name}")
-    cap = cv2.VideoCapture(str(destination))
-    n = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
-    fps = float(cap.get(cv2.CAP_PROP_FPS))
-    width, height = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH)), int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
-    if n <= 0 or fps <= 0:
-        raise ValueError(f"Invalid video: {name}")
-    frames = []
-    for index in np.linspace(0, n - 1, 12, dtype=int):
-        cap.set(cv2.CAP_PROP_POS_FRAMES, int(index))
-        ok, frame = cap.read()
-        if not ok:
-            raise RuntimeError(f"Cannot decode {name} frame {index}")
-        frame = cv2.resize(frame, (384, round(height * 384 / width)))
-        cv2.putText(frame, f"{index / fps:.2f}s", (10, 22), cv2.FONT_HERSHEY_SIMPLEX,
-                    0.55, (0, 80, 255), 1, cv2.LINE_AA)
-        frames.append(frame)
-    cap.release()
+    metadata = render_preview(destination, preview_start, preview_duration)
+    return {"path": f"media/{name}.mp4", "sha256": digest, **metadata}
+
+
+def render_preview(video: Path, start: float, duration: float) -> dict:
+    """Create disposable review media without modifying the input video."""
+    import cv2
+    import imageio_ffmpeg
+
+    cap = cv2.VideoCapture(str(video))
+    try:
+        n = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
+        fps = float(cap.get(cv2.CAP_PROP_FPS))
+        width = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH))
+        height = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
+        if min(n, fps, width, height) <= 0:
+            raise ValueError(f"Invalid video: {video.name}")
+        frames = []
+        for index in np.linspace(0, n - 1, 12, dtype=int):
+            cap.set(cv2.CAP_PROP_POS_FRAMES, int(index))
+            ok, frame = cap.read()
+            if not ok:
+                raise RuntimeError(f"Cannot decode {video.name} frame {index}")
+            frame = cv2.resize(frame, (384, round(height * 384 / width)))
+            cv2.putText(frame, f"{index / fps:.2f}s", (10, 22), cv2.FONT_HERSHEY_SIMPLEX,
+                        0.55, (0, 80, 255), 1, cv2.LINE_AA)
+            frames.append(frame)
+    finally:
+        cap.release()
     sheet = np.vstack([np.hstack(frames[i:i + 4]) for i in range(0, 12, 4)])
-    if not cv2.imwrite(str(ROOT / "media" / f"{name}_frames.jpg"), sheet):
+    if not cv2.imwrite(str(video.with_name(video.stem + "_frames.jpg")), sheet):
         raise RuntimeError("Could not save contact sheet")
     subprocess.run([
         imageio_ffmpeg.get_ffmpeg_exe(), "-hide_banner", "-loglevel", "error", "-y",
-        "-ss", str(preview_start), "-i", str(destination), "-t", str(preview_duration),
-        "-filter_complex", "fps=8,scale=480:-1:flags=lanczos,split[s0][s1];"
-        "[s0]palettegen=max_colors=96[p];[s1][p]paletteuse=dither=bayer:bayer_scale=3",
-        "-loop", "0", str(ROOT / "media" / f"{name}.gif"),
+        "-ss", str(start), "-i", str(video), "-t", str(duration),
+        "-filter_complex", "fps=8,scale=352:-1:flags=lanczos,split[s0][s1];"
+        "[s0]palettegen=max_colors=80[p];[s1][p]paletteuse=dither=none",
+        "-loop", "0", str(video.with_suffix(".gif")),
     ], check=True)
-    return {"path": f"media/{name}.mp4", "sha256": digest, "frames": n, "fps": fps,
-            "duration_seconds": n / fps, "width": width, "height": height,
-            "gif_preview_start_seconds": preview_start, "gif_preview_duration_seconds": preview_duration}
+    return {"frames": n, "fps": fps, "duration_seconds": n / fps, "width": width, "height": height,
+            "gif_preview_start_seconds": start, "gif_preview_duration_seconds": duration}
+
+
+def rebuild_previews() -> None:
+    manifest = json.loads((ROOT / "evidence/artifact_index.json").read_text(encoding="utf-8"))
+    for name, record in manifest["videos"].items():
+        if Path(name).name != name or record["path"] != f"media/{name}.mp4":
+            raise ValueError(f"Unexpected archive entry: {name}")
+        video = ROOT / record["path"]
+        if hashlib.sha256(video.read_bytes()).hexdigest() != record["sha256"]:
+            raise ValueError(f"Unexpected video contents: {name}")
+        result = render_preview(video, record["gif_preview_start_seconds"],
+                                record["gif_preview_duration_seconds"])
+        if result["frames"] != record["frames"]:
+            raise ValueError(f"Decoded frame count does not match the archive: {name}")
+        print(f"{name}: {result['frames']} frames, GIF and contact sheet restored")
 
 
 def collect(args: argparse.Namespace) -> None:
@@ -287,6 +310,8 @@ def plot_csv(name: str, panels: list[tuple[str, str, str]], title: str) -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--previews-only", action="store_true",
+                        help="Rebuild GIFs and contact sheets from the seven archived MP4s")
     parser.add_argument("--collect", action="store_true")
     parser.add_argument("--add-taunt", action="store_true")
     parser.add_argument("--add-steering", action="store_true")
@@ -298,6 +323,11 @@ def main() -> None:
     for name in ("steering_run", "steering_eval", "celebration_run", "celebration_eval", "badminton_root"):
         parser.add_argument("--" + name.replace("_", "-"), type=Path)
     args = parser.parse_args()
+    if args.previews_only:
+        if args.collect or args.add_taunt or args.add_steering:
+            parser.error("--previews-only cannot be combined with collection options")
+        rebuild_previews()
+        return
     if args.collect:
         collect(args)
     if args.add_taunt:

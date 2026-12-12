@@ -6,13 +6,17 @@
 | --- | --- | --- |
 | ![管帽位于两指之间](media/grasp.png) | ![右手夹管下插，左腕侧视孔架](media/insert.png) | ![双指张开，白色管帽留在目标方孔](media/released.png) |
 
-三张图来自同一次自主仿真回合。
+三张图来自配对试验 019 的同一次仿真。另有独立复测 071 的[三机位同步视频](https://wuhongwei-szu.github.io/wuhongwei-szu/p/placetube/#replay)和[150 条事件记录与复算方法](https://github.com/wuhongwei-szu/wuhongwei-szu/blob/main/evidence/placetube.md)。
 
 ## 我的工作
 
 - **把演示录下来，也能重放。** 我为 PlaceTube 接入 PICO 录制，处理手柄没有新输入时机械臂应保持的目标，并用接触、抬升和松手测试核对仿真。PICO 录制与保持控制通过 [PR #9](https://github.com/zhouhongjun-cuhk/airseai-lab/pull/9) 合入。我的接触验证和资产整理两笔提交由负责人整合进了 [PR #14](https://github.com/zhouhongjun-cuhk/airseai-lab/pull/14/commits)。
 - **让机器人根据当前画面调整动作。** 我把机身和双腕图像接入示范采集与 Mimic 环境，训练抓取模型的视觉编码器，并用搬运示范微调第二份扩散模型。控制程序沿一条成功的双臂轨迹起步，根据当前画面校正夹口与管的位置，随后交给搬运模型和近孔视觉控制器。三摄观测已通过 [PR #13](https://github.com/zhouhongjun-cuhk/airseai-lab/pull/13) 合入。
 - **把“插进去了”和“放好了”分开测。** 我固定初始摆位做配对实验，逐回合核对管在孔内的深度、两指的实测开度和松手后的孔壁净空。这能分出抓空、到孔未插入，以及已经放进去但末态擦壁的情况。
+
+## 两个模型如何交接
+
+两套 LeRobot Diffusion Policy 都预测 8 步双臂动作。抓取时，程序根据画面校正参考动作，第一套模型的视觉特征用于判断抬升。确认闭爪和离桌后，第二套模型开始准备搬运动作，在参考段结束、需要重新规划时接手。到孔架附近后，左腕主动改变视角，右手依据管尖和管轴偏差小步调姿、下插和释放。
 
 ## 仿真结果
 

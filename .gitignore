@@ -14,3 +14,9 @@ datasets/
 vendor/
 new-training/
 new-evaluation/
+
+# Local preview sheets and alternate runs rebuilt from media/*.mp4.
+/media/*_frames.jpg
+/media/speed_response.gif
+/media/steering_clockwise.gif
+/media/steering_fixed075.gif

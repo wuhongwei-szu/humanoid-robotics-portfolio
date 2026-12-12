@@ -1,6 +1,6 @@
 # 关键代码
 
-这里保留项目特定的适配/评估工具，不复制整个上游算法库：
+复核已有结果用[离线检查脚本](../scripts/check_replays.py)。追踪训练及评估实现可从下面的适配代码进入。
 
 - [pipeline](pipeline/)：原GVHMR→GMR→BeyondMimic管线的源码固定、环境及数据检查工具。
 
@@ -12,9 +12,9 @@
 - `eval_t800_tracking.py`：保留失败终止的完整固定起点动作验证，处理包装器 reset 后的参考缓存。
 - `render_policy_states.py`：只渲染已记录的策略姿态与地面，不执行或替代策略。
 
-这些文件对应的完整依赖与修改后的工作源码在本人恢复归档中。单独复制转向配置到未经适配的 SUZ 主分支不能保证运行：它依赖本地 T800 化的基础环境、特征与事件实现。不要把这一目录称作独立可训练框架。
+转向配置依赖 T800 的基础环境、特征与事件实现。配套工作源码和依赖版本见[恢复说明](../docs/reproduce.md)。
 
-训练/回放入口集中在仓库`scripts/`，Linux运行配方在`environment/`，实际选定参数及调用方式见[训练说明](../docs/training.md)。只移入已有工具，未为整合另造训练算法。
+训练/回放入口集中在仓库`scripts/`，Linux运行配方在`environment/`，实际选定参数及调用方式见[训练说明](../docs/training.md)。
 
 `render_policy_states.py` 可在安装 MuJoCo、NumPy、ImageIO、Pillow 后独立使用；XML 从官方 Native SDK 获取。示例：
 

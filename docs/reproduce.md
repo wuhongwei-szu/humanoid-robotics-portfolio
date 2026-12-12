@@ -9,7 +9,14 @@ python -m pip install -r requirements-showcase.txt
 python scripts/build_showcase.py
 ```
 
-这会从仓库内 CSV 重画曲线，不下载模型、不启动模拟器、不更改原始指标。视频已在 `media/`，可以直接下载播放。GIF 是从相应 MP4 的时间段抽取的预览，完整视频未以好看片段替换连续记录。
+默认命令从公开 CSV 重画训练曲线。[七段完整 MP4](../media/) 保留原始时间轴。首页只加载用到的四张动图，单独的直行、顺时针转向和变速对照仍可直接播放原视频。
+
+```bash
+python scripts/check_replays.py
+python scripts/build_showcase.py --previews-only
+```
+
+第一条从三份 T800 轨迹重算速度、接触和脚滑，添加 `--export playback.json` 可导出网页使用的逐步记录。第二条根据[视频索引](../evidence/artifact_index.json)核对原片，按原时间段重建全部七张动图和七张 12 帧拼图。它只写入 `media/` 中的预览，不会重画曲线或运行策略。
 
 ## 本人：完整材料恢复
 

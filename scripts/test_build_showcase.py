@@ -1,5 +1,6 @@
 """Regression for preserving an already collected task when adding another."""
 import argparse
+import hashlib
 import json
 import tempfile
 import unittest
@@ -13,6 +14,30 @@ from tensorboard.summary.writer.event_file_writer import EventFileWriter
 
 
 class ShowcaseCollectionTest(unittest.TestCase):
+    def test_preview_rebuild_uses_archived_window_and_leaves_index_intact(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            (root / "media").mkdir()
+            (root / "evidence").mkdir()
+            video = root / "media/demo.mp4"
+            video.write_bytes(b"placeholder")
+            record = {"path": "media/demo.mp4", "frames": 1054,
+                      "sha256": hashlib.sha256(video.read_bytes()).hexdigest(),
+                      "gif_preview_start_seconds": 9, "gif_preview_duration_seconds": 8}
+            path = root / "evidence/artifact_index.json"
+            original = json.dumps({"videos": {"demo": record}})
+            path.write_text(original, encoding="utf-8")
+            with patch.object(builder, "ROOT", root), patch.object(
+                    builder, "render_preview", return_value={"frames": 1054}) as render:
+                builder.rebuild_previews()
+                render.assert_called_once_with(video, 9, 8)
+                self.assertEqual(path.read_text(encoding="utf-8"), original)
+                self.assertEqual(video.read_bytes(), b"placeholder")
+                video.write_bytes(b"wrong input")
+                with self.assertRaisesRegex(ValueError, "Unexpected video contents"):
+                    builder.rebuild_previews()
+                self.assertEqual(render.call_count, 1)
+
     def test_adding_taunt_keeps_existing_steering_record(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)

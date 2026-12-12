@@ -1,12 +1,12 @@
-# 人形机器人仿真实践
+# T800 与 G1 · 运动控制与全身跟踪
 
-**Humanoid Robotics — Motion Retargeting, Policy Learning & Simulation Demos**
+我在 EngineAI T800 上适配 25 关节运动先验、速度指令和足底接触检查，在 Unitree G1 上打通单目视频到全身策略的训练与回放。这里收录四项仿真实验的适配代码、训练曲线和实际策略轨迹。
 
-我在 Unitree G1 和 EngineAI T800 上完成了四项仿真实验，涵盖视频动作恢复、机器人重定向、策略训练和回放验收。这份作品集收录了我的适配代码、运行配置和实际回放。[吴鸿威的项目主页](https://github.com/wuhongwei-szu)
+**[交互回放 · 速度与双脚接触](https://wuhongwei-szu.github.io/wuhongwei-szu/p/t800/#replay)** · [实验结果](docs/results.md) · [复跑环境](docs/reproduce.md) · [个人主页](https://github.com/wuhongwei-szu)
 
-**OpenArm 双臂操作。** 我接入 PICO 示范和三路相机，让机器人从桌面抓管、插入指定方孔并松手。在同一组 50 个摆位上，原策略有 9 次在一次夹持内完成闭爪入孔，加入参考动作与图像纠偏后有 33 次。[实跑图、配对结果与我的贡献](projects/placetube/README.md)
+**怎样确认机器人真的在走？** 早期策略能跟上速度，双脚却会一起滑。我把关节和身体部位映射逐项对回行走基线，修正指令刷新时序，用接触信号核对脚滑与支撑相位。最终策略在 0.75 m/s 指令下直行 500 步，实测均速 0.738 m/s，448 步由单脚支撑。顺时针和逆时针另各跑了 1,000 步。
 
-## 视频与训练记录
+## 四项实验的策略回放
 
 | G1 羽毛球风格动作跟踪 | T800 行走与连续转向 |
 | :---: | :---: |
@@ -18,9 +18,27 @@
 | [![庆祝动作](media/celebration.gif)](media/celebration.mp4) | [![快速出拳动作](media/taunt.gif)](media/taunt.mp4) |
 | [完整视频](media/celebration.mp4) · [训练曲线](media/celebration_training.png) | [完整视频](media/taunt.mp4) · [训练曲线](media/taunt_training.png) |
 
-点击预览可打开原回放 MP4。T800 展示视频使用策略运行时记录的状态，并以官方机器人外观和地面重新渲染。文件页的 **View raw / Download** 可下载 MP4。
+点击动图打开原始 MP4。T800 视频使用策略实际记录的状态，按官方模型外观重新渲染。
 
-[训练配置、命令和曲线](docs/training.md) · [实际结果](docs/results.md) · [关键代码](code/README.md) · [实践心得](docs/lessons.md)
+[训练配置与曲线](docs/training.md) · [关键代码](code/README.md) · [排障记录](docs/lessons.md)
+
+## 从原始轨迹复算三个回放
+
+在仓库根目录运行下列命令。只需 Python 3 和 NumPy，无需启动模拟器。
+
+```bash
+python scripts/check_replays.py
+```
+
+[复算脚本](scripts/check_replays.py)用每一步的平面速度和指令方向重算投影速度，核对各段均值、脚接触时的滑动速度、终止记录与步号连续性。用 `--export playback.json` 可导出网页同步回放需要的 50 Hz 速度与接触序列。
+
+| 同一策略 · model_36991 | 连续控制步 | 单脚支撑 | 全程投影均速 |
+| --- | ---: | ---: | ---: |
+| [固定直行](media/steering_fixed075.mp4) | 500 | 448/500 | 0.738 m/s |
+| [逆时针](media/steering.mp4) | 1,000 | 871/1,000 | 0.619 m/s |
+| [顺时针](media/steering_clockwise.mp4) | 1,000 | 883/1,000 | 0.619 m/s |
+
+转向轨迹包含两段直行、三段变向和指令切换。单脚支撑指这一帧恰好只有一只脚接触地面。
 
 ## 我的工作
 
@@ -54,6 +72,8 @@
 - 回放、重画曲线、恢复选定策略和重新训练的步骤。 [恢复与运行说明](docs/reproduce.md)
 - 匹配源码、参考动作、模型与原始日志保存在私有 Release。四个核心包已实际从 GitHub 下载、核验 SHA256 并解压。恢复后的 `model_36991` 重跑了 1,000 步转向和 500 步固定直行，直行再次通过。SMP 使用由官方基础镜像重建的运行环境，Native Isaac 回放使用已安装的固定环境。 [本人恢复归档](https://github.com/wuhongwei-szu/humanoid-robotics-reproduction) · [恢复验收](https://github.com/wuhongwei-szu/humanoid-robotics-reproduction/blob/main/RESTORE_VALIDATION.md)
 
-这些实验把数据、prior、关节顺序、reset、观测特征和验收规则放到同一个流程里核对。滑行策略、历史末端映射、脚滑定义和重复 reset 的排查记录见 [实践心得](docs/lessons.md)。
+## 相关项目 · OpenArm 双臂操作
+
+我将两套扩散策略、参考动作与视觉伺服接入三相机插管任务。在 50 个全新仿真摆位中，原版 C 完成 38 次同夹插入、松手和留孔。[查看 PlaceTube 的原始画面、配对实验与实现](projects/placetube/README.md)
 
 本人文档和辅助工具使用 [MIT 许可](LICENSE)。上游框架、动作、模型和资产沿用各自许可，模拟器、受限人体模型和第三方运行库按固定版本从官方渠道安装。
