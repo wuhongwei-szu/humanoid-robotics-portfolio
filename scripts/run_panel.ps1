@@ -2,7 +2,7 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)][string]$RestoreRoot,
-    [Parameter(Mandatory)][ValidateSet('turns','start-check','starts','square-check','squares','preview-check','previews')][string]$Panel,
+    [Parameter(Mandatory)][ValidateSet('turns','start-check','starts','square-check','squares','preview-check','previews','turn-repeats')][string]$Panel,
     [string]$Image = 't800-smp-runtime:restore',
     [string]$OutputDir,
     [switch]$PlanOnly

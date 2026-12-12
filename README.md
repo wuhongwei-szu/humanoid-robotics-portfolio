@@ -12,6 +12,10 @@
 
 [全部 40 次试验](evidence/route-eval/) · [方向指令](code/waypoints.py) · [慢起步与不同转弯时长的对照](evidence/steering_panel/)
 
+**早点转，还是进了目标圆再转？** 另换 20 组初态，提前转向时两种方向都完成的有 11/20 组，进圆再转为 9/20 组。两边都走完的 24 对路线中，提前转向的最大外偏按配对中位数少了 17.7 厘米。我把两种走法并排放在一起，可以看[正好赶上的一次](https://wuhongwei-szu.github.io/wuhongwei-szu/p/t800/?study=preview&seed=4005&direction=ccw#routes)和[提前转却超时的一次](https://wuhongwei-szu.github.io/wuhongwei-szu/p/t800/?study=preview&seed=4015&direction=ccw#routes)。[全部 80 次与转弯误差](evidence/preview-eval/)
+
+接近 20 秒时限的结果能重复吗？我把三个特意选出的初态和方向各重跑两种走法、每种三次。原来用 19.88 秒走完的那条，重跑时只有 1/3 次按时回到起点。[看这 18 次重跑](evidence/turn-repeats/)
+
 ## 四项实验的策略回放
 
 | G1 羽毛球风格动作跟踪 | T800 行走与连续转向 |
@@ -30,15 +34,16 @@
 
 ## 从原始轨迹复算三个回放
 
-安装 Python 3.11 和 NumPy 就能运行，不用下载模型。
+安装 Python 3.11 和 NumPy 即可离线复算三段步态和两组路线，不用下载模型。
 
 ```bash
 python scripts/check_replays.py --foot-speeds --export playback.json
 python scripts/audit_routes.py evidence/route-eval --from-export
+python scripts/audit_routes.py evidence/preview-eval --from-export --path-shape
 python -m unittest discover -s scripts -p "test_check_replays.py"
 ```
 
-第一条从三段原始记录重建速度和双脚接触，共 2,500 步、11 段指令。第二条复核走正方形的公开轨迹和计分。第三条检查方向互换、重复指令、提前终止和数值损坏。
+第一条从三段原始记录重建速度和双脚接触，共 2,500 步、11 段指令。第二条和第三条分别复核 40 次和 80 次正方形路线，比较按时转弯、按位置纠偏以及提前转向。第四条检查方向互换、重复指令、提前终止和数值损坏。
 
 | 同一策略 · model_36991 | 连续控制步 | 单脚支撑 | 全程投影均速 |
 | --- | ---: | ---: | ---: |

@@ -89,6 +89,23 @@ def square_plan(check=False, *, preview=False):
     return plan
 
 
+def turn_repeat_plan():
+    """A diagnostic rerun of three prior cases. Never add these to the primary panel."""
+    original = square_plan(preview=True)
+    cases = ("cw-s4013", "ccw-s4005", "ccw-s4015")
+    plan = {}
+    for repeat in range(3):
+        ordered = cases[repeat:] + cases[:repeat]
+        for case in ordered:
+            methods = ("feedback", "preview")
+            if (repeat + cases.index(case)) % 2:
+                methods = methods[::-1]
+            for method in methods:
+                key = method + "-" + case
+                plan[f"r{repeat+1}-{key}"] = original[key].copy()
+    return plan
+
+
 def check_source(path, expected):
     with path.open("rb") as stream:
         actual = hashlib.file_digest(stream, "sha256").hexdigest()
@@ -101,11 +118,13 @@ def main():
     parser.add_argument("--checkpoint", type=Path)
     parser.add_argument("--output-dir", type=Path)
     parser.add_argument("--panel", choices=("turns", "start-check", "starts", "square-check", "squares",
-                                        "preview-check", "previews"),
+                                        "preview-check", "previews", "turn-repeats"),
                         default="turns", help="Run a predeclared schedule. Check seeds are never evaluation seeds.")
     parser.add_argument("--list", action="store_true", help="Show the schedule without a simulator")
     args = parser.parse_args()
-    if args.panel.startswith(("square", "preview")):
+    if args.panel == "turn-repeats":
+        plan = turn_repeat_plan()
+    elif args.panel.startswith(("square", "preview")):
         plan = square_plan(check=args.panel.endswith("-check"), preview=args.panel.startswith("preview"))
     elif args.panel.startswith("start"):
         plan = start_plan(check=args.panel == "start-check")

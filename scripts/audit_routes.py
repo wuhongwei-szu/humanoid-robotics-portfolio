@@ -160,9 +160,9 @@ def plan_for(names):
     raise ValueError("Expected all pilot or evaluation runs once, in plan order")
 
 
-def audit(root):
+def audit(root, *, expected_plan=None):
     items = json.loads((root / "plan.json").read_bytes(), object_pairs_hook=list)
-    plan = plan_for([name for name, _ in items])
+    plan = plan_for([name for name, _ in items]) if expected_plan is None else expected_plan
     if items != list(plan.items()) or {p.name for p in root.iterdir() if p.is_dir()} != plan.keys():
         raise ValueError("Plan flags or trial directories differ")
     starts, rows, runs = {}, [], []
@@ -260,21 +260,26 @@ def read_export(root):
     return runs
 
 
-def describe(runs):
+def completed_pairs(runs, modes, directions):
+    """Count each initial state once, requiring completion in all requested directions."""
     success = {(r["seed"], r["direction"], r["mode"]): r["status"] == "finished" for r in runs}
-    seeds = sorted({r["seed"] for r in runs})
+    seeds = {r["seed"] for r in runs}
+    flags = [tuple(all(success[seed, d, mode] for d in directions) for mode in modes) for seed in seeds]
+    return tuple(flags.count(key) for key in ((True, True), (True, False), (False, True), (False, False)))
+
+
+def describe(runs):
+    seeds = {r["seed"] for r in runs}
     modes = PREVIEW_MODES if any(r["mode"] == "preview" for r in runs) else MODES
     print("Pilot" if len(seeds) == 2 else "Evaluation", len(seeds), "matched initial states")
     for dirs in (DIRECTIONS[:1], DIRECTIONS[1:], DIRECTIONS):
-        flags = [tuple(all(success[seed, d, mode] for d in dirs) for mode in modes) for seed in seeds]
-        counts = [flags.count(key) for key in ((True, True), (True, False), (False, True), (False, False))]
-        both, a, b, neither = counts
+        both, a, b, neither = completed_pairs(runs, modes, dirs)
         print("/".join(dirs), f"{modes[0]} {both+a}/{len(seeds)}, {modes[1]} {both+b}/{len(seeds)}",
               f"both {both}, {modes[0]} only {a}, {modes[1]} only {b}, neither {neither}")
 
 
-def paired_summary(rows):
-    """Condition duration and excursion differences on completing both matched runs."""
+def match_runs(rows):
+    """Key each comparison by start and direction, independent of plan order."""
     modes = PREVIEW_MODES if any(r["mode"] == "preview" for r in rows) else MODES
     pairs = {}
     for row in rows:
@@ -284,6 +289,63 @@ def paired_summary(rows):
         pair[row["mode"]] = row
     if any(set(pair) != set(modes) for pair in pairs.values()):
         raise ValueError("Incomplete comparison")
+    return modes, pairs
+
+
+def path_shape(xy, direction):
+    """Mean distance to the four finite sides, and the least closely visited turn."""
+    points = np.asarray(xy, dtype=float)
+    if points.ndim != 2 or points.shape[1] != 2 or not len(points) or not np.isfinite(points).all():
+        raise ValueError("Expected finite XY samples")
+    goals = np.asarray(corners(direction), dtype=float)
+    begin = np.roll(goals, 1, axis=0)
+    delta = goals - begin
+    u = np.clip(((points[:, None] - begin) * delta).sum(axis=2) / (delta * delta).sum(axis=1), 0., 1.)
+    offsets = points[:, None] - (begin + u[:, :, None] * delta)
+    nearest = np.linalg.norm(offsets, axis=2).min(axis=1)
+    approach = np.linalg.norm(points[:, None] - goals[:3], axis=2).min(axis=0)
+    return float(nearest.mean()), float(approach.max())
+
+
+def recorded_xy(folder):
+    """Read all valid post-action samples after the full panel audit."""
+    origin = initial_state(json.loads((folder / "metrics.json").read_bytes()))[:2]
+    with np.load(folder / "policy_states.npz", allow_pickle=False) as states:
+        return states["root_pos"].astype(float).reshape(-1, 3)[:, :2] - origin
+
+
+def shape_summary(runs, raw=None):
+    """Secondary diagnostics for validated runs. Never use them to pick a candidate."""
+    modes, pairs = match_runs(runs)
+    matched = [p for p in pairs.values() if all(r["status"] == "finished" for r in p.values())]
+    report = {"hz": HZ if raw is not None else HZ // 5, "paired_finishes": len(matched)}
+    if not matched:
+        return report
+
+    def measure(run):
+        direction = run["direction"]
+        if raw is None:
+            # Extra samples at visits and the last event must not overweight corners.
+            xy = np.asarray([(x, y) for t, x, y in run["trace"] if t and t % 5 == 0]) / 1000
+        else:
+            folder = raw / f"{run['mode']}-{direction}-s{run['seed']}"
+            xy = recorded_xy(folder)
+        return path_shape(xy, direction)
+
+    scores = np.array([[measure(p[m]) for m in modes] for p in matched])
+    for i, key in enumerate(("mean_edge_m", "worst_corner_m")):
+        before, after = scores[:, :, i].T
+        report[key] = {
+            modes[0]: float(median(before)), modes[1]: float(median(after)),
+            "median_paired_delta": float(median(after - before)),
+            "second_lower": int((after < before).sum()), "second_higher": int((after > before).sum()),
+        }
+    return report
+
+
+def paired_summary(rows):
+    """Condition duration and excursion differences on completing both matched runs."""
+    modes, pairs = match_runs(rows)
     matched = [p for p in pairs.values() if all(r["status"] == "finished" for r in p.values())]
     summary = {"paired_finishes": len(matched), "routes_per_method": len(pairs)}
     for mode in modes:
@@ -294,12 +356,24 @@ def paired_summary(rows):
             left, right = ([float(p[m][key]) for p in matched] for m in modes)
             summary[key] = {modes[0]: median(left), modes[1]: median(right),
                             "median_paired_delta": median(y - x for x, y in zip(left, right))}
+    # Apply the pre-specified comparison only to the entire fresh panel, never to pilot runs.
+    names = {f"{r['mode']}-{r['direction']}-s{r['seed']}" for r in rows}
+    if modes == PREVIEW_MODES and names == square_plan(preview=True).keys():
+        both, feedback_only, preview_only, _ = completed_pairs(rows, modes, DIRECTIONS)
+        summary["both_directions"] = {"feedback": both + feedback_only, "preview": both + preview_only}
+        summary["preview_candidate"] = (
+            preview_only >= feedback_only
+            and summary["preview"]["terminated"] <= summary["feedback"]["terminated"]
+            and bool(matched) and summary["outside_max_m"]["median_paired_delta"] < 0
+        )
     return summary
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("source", type=Path, help="Raw panel, or a public export with --from-export")
+    parser.add_argument("--path-shape", action="store_true",
+                        help="Also compare the entire square boundary and three turn centers on shared completions")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--output-dir", type=Path, help="New directory for routes.csv and routes.json")
     mode.add_argument("--from-export", action="store_true")
@@ -314,6 +388,8 @@ def main():
             export(args.output_dir, rows, runs)
     describe(runs)
     print(json.dumps(paired_summary(rows), allow_nan=False))
+    if args.path_shape:
+        print(json.dumps(shape_summary(runs, None if args.from_export else args.source), allow_nan=False))
 
 
 if __name__ == "__main__":

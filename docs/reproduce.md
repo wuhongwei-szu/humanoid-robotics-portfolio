@@ -2,7 +2,7 @@
 
 ## 先用公开数据
 
-仓库根目录内运行。以下四个检查只需要 Python 3.11 和 NumPy。它们读取已公开的轨迹和表格，不会启动模拟器。
+仓库根目录内运行。以下五个检查只需要 Python 3.11 和 NumPy。它们读取已公开的轨迹和表格，不会启动模拟器。
 
 ```bash
 python -m pip install "numpy>=1.24"
@@ -10,11 +10,13 @@ python scripts/check_replays.py --foot-speeds --export playback.json
 python scripts/summarize_steering_panel.py evidence/steering_panel --from-csv
 python scripts/summarize_starts.py --from-csv evidence/steering_panel/start-pairs.csv
 python scripts/audit_routes.py evidence/route-eval --from-export
+python scripts/audit_routes.py evidence/preview-eval --from-export --path-shape
 ```
 
 - [速度和接触](../scripts/check_replays.py)重算 3 条历史轨迹的 2,500 步记录。默认导出保留原字段，`--foot-speeds` 另带左右脚接触时的水平速度。
 - [转向和起步](../evidence/steering_panel/)按起点配对，分开报告走完和步态通过。
 - [正方形路线](../evidence/route-eval/)核对 40 次结果、进圆次序、抽样位置和配对。只想看画面可以打开[交互回放](https://wuhongwei-szu.github.io/wuhongwei-szu/p/t800/#routes)。
+- [提前转向](../evidence/preview-eval/)核对另一批 80 次结果和事先约定的候选条件。追加的边线、弯心误差用公开的 10 Hz 轨迹复算。完整的 50 Hz 原始轨迹可以用同一程序检查，见下表。
 
 要重画训练曲线、运行全部脚本测试或更新预览，再安装展示依赖。
 
@@ -58,9 +60,10 @@ python scripts/audit_routes.py ../square-rerun/results --output-dir ../square-su
 | `turns` | 28 | `python scripts/summarize_steering_panel.py ../turns/results --output-dir ../turns-summary` |
 | `start-check`、`starts` | 3、40 | `python scripts/summarize_starts.py ../starts/results --csv ../starts.csv` |
 | `square-check`、`squares` | 8、40 | `python scripts/audit_routes.py ../square-rerun/results --output-dir ../square-summary` |
-| `preview-check`、`previews` | 8、80 | `python scripts/audit_routes.py ../previews/results --output-dir ../preview-summary` |
+| `preview-check`、`previews` | 8、80 | `python scripts/audit_routes.py ../previews/results --output-dir ../preview-summary --path-shape` |
+| `turn-repeats` | 18 | `python scripts/audit_turn_repeats.py ../repeat-turns/results --reference ../previews/results --output-dir ../repeat-summary` |
 
-表中路径对应各自选择的 `-OutputDir`。检查组供调试，独立对照使用新起点。单条历史复验入口仍为 [run_steering.ps1](../scripts/run_steering.ps1)。
+表中复核命令使用各组的完整计划，`-OutputDir` 取结果路径去掉末尾的 `/results`。短计划需把输入路径换成对应的检查目录。`turn-repeats` 在原始 80 次试验后选择了三条路线，每种方法各加三次独立运行。对比初始状态和两种方法第一次提前转向前的轨迹，结果单列。单条历史复验入口仍为 [run_steering.ps1](../scripts/run_steering.ps1)。
 
 ### 用记录的姿态渲染
 
@@ -71,6 +74,9 @@ python -m pip install numpy pillow imageio imageio-ffmpeg mujoco==3.3.2
 $xml = (Resolve-Path ../t800/xml/serial_t800.xml).Path
 python code/render_policy_states.py --rollout evidence/steering_policy_states.npz --xml $xml --output turn.mp4 --width 768 --height 576 --fps 50 --camera-distance 2.90 --camera-height-offset -0.17 --web-preview
 python scripts/render_route_pair.py --panel ../square-rerun/results --seed 3001 --direction ccw --xml $xml --font "$env:WINDIR/Fonts/msyh.ttc" --output paired.mp4
+python scripts/render_route_pair.py --panel ../previews/results --preview --seed 4001 --direction cw --xml $xml --font "$env:WINDIR/Fonts/msyh.ttc" --output preview.mp4
 ```
+
+`paired.mp4` 对照按时转向与按位置纠偏。`preview.mp4` 对照提前转向与进圆再转，输入需要是 `previews` 计划的原始结果。只取某个时刻时，加 `--step 162` 并将输出扩展名改为 `.png`。
 
 网页步态视频按每秒 50 帧显示原始姿态。两条路线的回放共用视角和时间轴，先结束的一侧只在末帧定格，不拼接重置后的动作。此步骤只重画已记录的结果。在另一个物理引擎执行策略需要单独验证。

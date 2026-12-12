@@ -16,7 +16,7 @@ from PIL import Image, ImageDraw, ImageFont
 
 from audit_routes import read_npz, verify  # Also locates the checkout's code/ directory.
 from render_policy_states import build_scene_xml
-from waypoints import DIRECTIONS, MODES, HZ, LIMIT, RADIUS, corners
+from waypoints import DIRECTIONS, MODES, HZ, RADIUS, corners
 
 
 WIDTH, HEIGHT = 728, 648
@@ -24,9 +24,10 @@ ACCENTS = ((191, 81, 16), (16, 85, 186))
 STROKES = ((1., .49, .16, 1.), (.18, .67, 1., 1.))
 
 
-def pair(panel, seed, direction):
+def pair(panel, seed, direction, *, preview=False):
     trials = []
-    for mode in MODES:
+    # Keep the position-feedback baseline in the blue (right) panel in both comparisons.
+    for mode in (("preview", "feedback") if preview else MODES):
         route = f"{mode}-{direction}"
         folder = panel / f"{route}-s{seed}"
         report = json.loads((folder / "metrics.json").read_bytes())
@@ -130,6 +131,7 @@ def make_frame(trials, scene, goals, step, seed, fonts):
     canvas = Image.new("RGB", (1536, 864), "#f7f9fc")
     draw = ImageDraw.Draw(canvas)
     title, body, small = fonts
+    labels = ("提前转向", "进圆再转") if trials[0][1]["mode"] == "preview" else ("按时间转弯", "按位置纠偏")
     turn = "逆时针" if trials[0][1]["direction"] == "ccw" else "顺时针"
     draw.text((32, 38), f"T800    /    方形路线    ·    {turn}    ·    种子 {seed}", fill="#142636", font=title, anchor="lm")
     draw.text((1504, 40), f"仿真      {step / HZ:05.2f} s", fill="#30465a", font=body, anchor="rm")
@@ -137,7 +139,7 @@ def make_frame(trials, scene, goals, step, seed, fonts):
         x, run = 32 + i * 744, trial[1]
         picture, count = render_step(*scene, trial, goals, step, i)
         canvas.paste(picture, (x, 126))
-        label = ("按时间转弯", "按位置纠偏")[i]
+        label = labels[i]
         draw.rectangle((x, 83, x+7, 110), fill=ACCENTS[i])
         draw.text((x+19, 95), label, font=body, fill=ACCENTS[i], anchor="lm")
         state = f"已到 {count} / 4"
@@ -148,7 +150,8 @@ def make_frame(trials, scene, goals, step, seed, fonts):
     draw.text((32, 811), "边长 3 m     ·     速度指令 0.75 m/s     ·     依次进入四个半径 0.40 m 的圆", font=small, fill="#314758", anchor="lm")
     draw.text((1504, 811), "黄色为下一目标     ·     绿色为已到达", font=small, fill="#314758", anchor="rm")
     draw.rectangle((32, 844, 1504, 849), fill="#dce3eb")
-    draw.rectangle((32, 844, 32+round(1472*step/LIMIT), 849), fill="#1558c3")
+    end = max(run["steps"] for _, run, _ in trials)
+    draw.rectangle((32, 844, 32+round(1472*step/end), 849), fill="#1558c3")
     return np.asarray(canvas)
 
 
@@ -159,6 +162,8 @@ def main():
     cli.add_argument("--font", required=True, help="Path to a Chinese-capable TrueType or OpenType font")
     cli.add_argument("--seed", type=int, default=3001)
     cli.add_argument("--direction", choices=DIRECTIONS, default="ccw")
+    cli.add_argument("--preview", action="store_true",
+                     help="Compare early turn-in with position feedback instead of the timed schedule")
     cli.add_argument("--output", type=Path, required=True)
     cli.add_argument("--step", type=int, help="One-based step for a still PNG instead of the MP4")
     args = cli.parse_args()
@@ -167,7 +172,7 @@ def main():
     suffix = ".png" if args.step is not None else ".mp4"
     if args.output.suffix.lower() != suffix:
         cli.error(f"Choose a new {suffix} output")
-    trials = pair(args.panel, args.seed, args.direction)
+    trials = pair(args.panel, args.seed, args.direction, preview=args.preview)
     end = max(run["steps"] for _, run, _ in trials)
     goals = corners(args.direction)
     model = load_scene(args.xml)

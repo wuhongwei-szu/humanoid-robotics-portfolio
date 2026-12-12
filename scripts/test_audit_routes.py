@@ -160,6 +160,76 @@ class RouteAuditTests(unittest.TestCase):
             self.assertAlmostEqual(row["outside_max_m"], .5)
             self.assertEqual(row["outside_step"], 3)
 
+    def test_path_shape_penalizes_inside_cuts_and_outside_detours(self):
+        # The interior sample is 1 m from the bottom edge. The exterior one
+        # is 0.5 m from the nearest endpoint of two finite segments.
+        for direction, sign in (("ccw", 1), ("cw", -1)):
+            xy = np.array([[3, 0], [3, 3], [0, 3], [1.5, 1], [3.3, 3.4], [0, 0]]) * [1, sign]
+            mean, worst = audit.path_shape(xy, direction)
+            self.assertAlmostEqual(mean, .25)
+            self.assertEqual(worst, 0)
+            xy[1] = [3, 2.8 * sign]
+            self.assertAlmostEqual(audit.path_shape(xy, direction)[1], .2)
+
+    def test_shape_summary_uses_uniform_samples_and_common_completions(self):
+        route = dict(seed=4001, direction="ccw", mode="feedback", status="finished",
+                     trace=[[0, 0, 0], [5, 3000, 0], [10, 3000, 3000],
+                            [15, 0, 3000], [20, 0, 0]])
+        other = dict(route, mode="preview", trace=[p.copy() for p in route["trace"]])
+        other["trace"][2] = [10, 3000, 2800]
+        other["trace"].insert(3, [11, 3000, 3000])
+        rows = [route, other, dict(route, seed=4002), dict(other, seed=4002, status="timeout")]
+        result = audit.shape_summary(rows)
+        self.assertEqual(result["paired_finishes"], 1)
+        self.assertEqual(result["hz"], 10)
+        self.assertAlmostEqual(result["worst_corner_m"]["median_paired_delta"], .2)
+        self.assertAlmostEqual(result["mean_edge_m"]["median_paired_delta"], 0, places=12)
+        self.assertEqual(audit.shape_summary(rows[2:])["paired_finishes"], 0)
+
+    def test_diagnostic_repeats_keep_the_exact_original_arguments(self):
+        from run_steering_panel import turn_repeat_plan
+
+        original = audit.square_plan(preview=True)
+        repeated = turn_repeat_plan()
+        self.assertEqual(len(repeated), 18)
+        self.assertFalse(original.keys() & repeated.keys())
+        for key, args in repeated.items():
+            self.assertEqual(args, original[key.split("-", 1)[1]])
+        targets = {"cw-s4013", "ccw-s4005", "ccw-s4015"}
+        for k in range(1, 4):
+            self.assertEqual({key[3:] for key in repeated if key.startswith(f"r{k}-")},
+                             {mode + "-" + name for name in targets for mode in ("feedback", "preview")})
+        for case in targets:
+            order = [key.split("-")[1] for key in repeated if key.endswith(case)]
+            self.assertEqual(order[:2], order[4:6])
+            self.assertEqual(order[:2], order[2:4][::-1])
+
+    def test_preview_rule_uses_heldout_starts_and_all_three_conditions(self):
+        rows = []
+        for name in audit.square_plan(preview=True):
+            method, direction, seed = name.split("-")
+            rows.append(dict(mode=method, direction=direction, seed=int(seed[1:]),
+                             status="finished", finish_s=17., outside_max_m=.3 if method == "preview" else .4))
+        self.assertNotIn("preview_candidate", audit.paired_summary(rows[:-4]))
+        selected = audit.paired_summary(rows)
+        self.assertTrue(selected["preview_candidate"])
+        self.assertEqual(selected["both_directions"], {"feedback": 20, "preview": 20})
+        # Loss of one of the two directions is a loss for that initial state.
+        example = next(r for r in rows if r["mode"] == "preview")
+        baseline = next(r for r in rows if r["mode"] == "feedback" and r["seed"] == example["seed"])
+        example["status"] = "timeout"
+        self.assertFalse(audit.paired_summary(rows)["preview_candidate"])
+        baseline["status"] = "timeout"
+        self.assertTrue(audit.paired_summary(rows)["preview_candidate"])
+        example["status"] = "terminated"
+        self.assertFalse(audit.paired_summary(rows)["preview_candidate"])
+        for row in rows:
+            row.update(status="finished", outside_max_m=.3)
+        self.assertFalse(audit.paired_summary(rows)["preview_candidate"])
+        for row in rows:
+            row["status"] = "timeout"
+        self.assertFalse(audit.paired_summary(rows)["preview_candidate"])
+
     def test_preview_cannot_relabel_a_feedback_route(self):
         args = list(fixture("feedback-cw", [(2.40, 0.), (2.70, 0.)], terminated=True))
         args[1] = "preview-cw"
