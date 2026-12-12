@@ -35,6 +35,23 @@ cd ../BeyondMimic
 训练命令、最后500轮实际覆盖及GPU训练/CPU恢复区别见
 [训练记录](../../docs/training.md)，验收见[结果](../../docs/results.md)。
 
-`validate_motion_npz.py`检查参考数组的有限性及帧间跳变；
-`validate_rollout.py`检查已有回放NPZ。其默认阈值是旧管线的工具默认，
-不是T800任务的门槛，也不意味着MuJoCo sim2sim或实机已经通过。
+## 检查参考动作和回放
+
+在仓库根目录运行，下面的两个文件名换成自己的 NPZ 路径。检查只需要 Python 和 NumPy。
+
+```bash
+python code/pipeline/validate_motion_npz.py motion.npz
+python code/pipeline/validate_rollout.py rollout.npz --out acceptance.json
+python -m unittest discover -s code/pipeline -p "test_*.py"
+```
+
+两个命令都输出 JSON，`pass` 为真时返回 0。文件缺少必要数组、时间轴对不上或读到无效数值时，查看 `error` 字段。已有数据且指标越界时，可直接查看具体测量值。
+
+| 输入 | 记录要求 | 默认判定 |
+| --- | --- | --- |
+| 参考动作 | 至少两帧，`joint_pos[T, J]`、`body_pos_w[T, B, 3]`、`body_quat_w[T, B, 4]` 共用帧数。若附带速度数组和帧率，也会检查。 | 单步关节变化 ≤ 0.5 rad，各刚体单步位移 ≤ 0.2 m。兼容旧参数名 `--max-root-step-m`，实际检查所有刚体。 |
+| 策略回放 | `done`、至少一条带名称的 `termination_*`、`anchor_error_z` 和 `anchor_error_ori` 各占一条等长序列。误差分别用米和弧度记录。 | 连续 ≥ 200 帧，全程无终止，高度误差 < 0.30 m，姿态误差 < 30°。 |
+
+回放从首帧算起，遇到 `done` 或任一终止信号就结束连续计数。若有回合计数器、指定起点、首次动作帧或训练随机化开关，程序也会核对这些记录。缺少的可选元数据仍需从实验记录确认。
+
+[已公开的 G1 验收记录](../../evidence/badminton_acceptance.json)来自第 40 帧起的 236 帧回放。这里的阈值只适用于该 G1 管线，T800 有独立的[评估说明](../../docs/results.md)。
