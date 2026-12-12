@@ -9,22 +9,7 @@ from dataclasses import asdict
 from pathlib import Path
 
 import numpy as np
-import torch
-from mjlab.envs import ManagerBasedRlEnv
-from mjlab.rl import MjlabOnPolicyRunner, RslRlVecEnvWrapper
-from mjlab.sensor import (
-  ContactMatch,
-  ContactSensorCfg,
-  ObjRef,
-  RingPatternCfg,
-  TerrainHeightSensorCfg,
-)
-from mjlab.tasks.registry import load_env_cfg, load_rl_cfg, load_runner_cls
-from mjlab.utils.lab_api.math import euler_xyz_from_quat
-from mjlab.utils.torch import configure_torch_backends
-from mjlab.utils.wrappers import VideoRecorder
 
-import smp.rl.tasks  # noqa: F401
 
 FOOT_BODY_NAMES = ("LINK_FOOT_L", "LINK_FOOT_R")
 FOOT_SITE_NAMES = ("force_sensor_left_foot", "force_sensor_right_foot")
@@ -70,15 +55,24 @@ def interpolate_command(
 def summarize_segment(
   name: str, speed: float, rows: list[dict[str, object]]
 ) -> dict[str, object]:
+  """Accept the row format produced by the simulator."""
+  return summarize_columns(name, speed, {
+    key: np.asarray([row[key] for row in rows], dtype=bool if key in {"done", "foot_contact"} else np.float64)
+    for key in ("foot_height", "foot_pos_xy", "target_dir", "foot_speed_xy", "foot_contact",
+                "projected_speed", "velocity_error", "face_dot", "done", "torso_pitch_deg", "torso_roll_deg")
+  })
+
+
+def summarize_columns(name: str, speed: float, data: dict[str, np.ndarray]) -> dict[str, object]:
   """Summarize one fixed-command segment with gait and posture metrics."""
-  foot_height = np.asarray([row["foot_height"] for row in rows], dtype=np.float64)
+  foot_height = data["foot_height"]
   clearance = np.maximum(foot_height - foot_height.min(axis=0, keepdims=True), 0.0)
-  foot_pos_xy = np.asarray([row["foot_pos_xy"] for row in rows], dtype=np.float64)
-  target_dir = np.asarray([row["target_dir"] for row in rows], dtype=np.float64)
+  foot_pos_xy = data["foot_pos_xy"]
+  target_dir = data["target_dir"]
   foot_projection = np.sum(foot_pos_xy * target_dir[:, None, :], axis=-1)
   foot_separation = np.abs(foot_projection[:, 0] - foot_projection[:, 1])
-  foot_speed = np.asarray([row["foot_speed_xy"] for row in rows], dtype=np.float64)
-  foot_contact = np.asarray([row["foot_contact"] for row in rows], dtype=np.bool_)
+  foot_speed = data["foot_speed_xy"]
+  foot_contact = data["foot_contact"]
   contact_slip = [
     float(foot_speed[:, index][foot_contact[:, index]].mean())
     if foot_contact[:, index].any()
@@ -88,22 +82,16 @@ def summarize_segment(
   return {
     "segment": name,
     "command_speed": speed,
-    "mean_projected_speed": float(
-      np.mean([float(row["projected_speed"]) for row in rows])
-    ),
-    "mean_velocity_error": float(
-      np.mean([float(row["velocity_error"]) for row in rows])
-    ),
-    "mean_face_dot": float(np.mean([float(row["face_dot"]) for row in rows])),
-    "termination_count": int(sum(bool(row["done"]) for row in rows)),
-    "torso_pitch_mean_deg": float(
-      np.mean([float(row["torso_pitch_deg"]) for row in rows])
-    ),
+    "mean_projected_speed": float(np.mean(data["projected_speed"])),
+    "mean_velocity_error": float(np.mean(data["velocity_error"])),
+    "mean_face_dot": float(np.mean(data["face_dot"])),
+    "termination_count": int(np.count_nonzero(data["done"])),
+    "torso_pitch_mean_deg": float(np.mean(data["torso_pitch_deg"])),
     "torso_pitch_abs_p95_deg": float(
-      np.quantile(np.abs([float(row["torso_pitch_deg"]) for row in rows]), 0.95)
+      np.quantile(np.abs(data["torso_pitch_deg"]), 0.95)
     ),
     "torso_roll_abs_p95_deg": float(
-      np.quantile(np.abs([float(row["torso_roll_deg"]) for row in rows]), 0.95)
+      np.quantile(np.abs(data["torso_roll_deg"]), 0.95)
     ),
     "foot_clearance_p95_m": np.quantile(clearance, 0.95, axis=0).tolist(),
     "foot_separation_command_p95_m": float(np.quantile(foot_separation, 0.95)),
@@ -113,7 +101,29 @@ def summarize_segment(
   }
 
 
+def summarize_commands(commands, steps_per_command: int, rows: list[dict]) -> list[dict]:
+  """An early stop can truncate a block. Repeated names remain distinct trials."""
+  metrics = []
+  for index, (name, _, speed) in enumerate(commands):
+    start = index * steps_per_command
+    segment_rows = rows[start:start + steps_per_command]
+    if not segment_rows:
+      break
+    if any(row["segment"] != name for row in segment_rows):
+      raise ValueError(f"Unexpected row order in command {index}: {name}")
+    metrics.append(summarize_segment(name, speed, segment_rows))
+  return metrics
+
+
 def _add_eval_foot_sensors(env_cfg) -> None:
+  from mjlab.sensor import (
+    ContactMatch,
+    ContactSensorCfg,
+    ObjRef,
+    RingPatternCfg,
+    TerrainHeightSensorCfg,
+  )
+
   sensor_names = {sensor.name for sensor in (env_cfg.scene.sensors or ())}
   additions = []
   if "feet_ground_contact" not in sensor_names:
@@ -173,6 +183,20 @@ def main() -> None:
     help="Evaluate only the listed command segments, in the given order.",
   )
   args = parser.parse_args()
+
+  if args.steps_per_command < 1:
+    parser.error("--steps-per-command must be positive")
+
+  # Offline replay uses the same schedule and metrics without a simulator.
+  import torch
+  from mjlab.envs import ManagerBasedRlEnv
+  from mjlab.rl import MjlabOnPolicyRunner, RslRlVecEnvWrapper
+  from mjlab.tasks.registry import load_env_cfg, load_rl_cfg, load_runner_cls
+  from mjlab.utils.lab_api.math import euler_xyz_from_quat
+  from mjlab.utils.torch import configure_torch_backends
+  from mjlab.utils.wrappers import VideoRecorder
+
+  import smp.rl.tasks  # noqa: F401
 
   configure_torch_backends()
   torch.manual_seed(args.seed)
@@ -334,11 +358,7 @@ def main() -> None:
       )
 
   env.close()
-  metrics: list[dict[str, object]] = []
-  for name, _, speed in commands:
-    segment_rows = [row for row in rows if row["segment"] == name]
-    if segment_rows:
-      metrics.append(summarize_segment(name, speed, segment_rows))
+  metrics = summarize_commands(commands, args.steps_per_command, rows)
   output = {
     "checkpoint": str(args.checkpoint.resolve()),
     "seed": args.seed,

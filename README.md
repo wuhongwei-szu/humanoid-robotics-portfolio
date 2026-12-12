@@ -30,7 +30,14 @@
 python scripts/check_replays.py
 ```
 
-[复算脚本](scripts/check_replays.py)用每一步的平面速度和指令方向重算投影速度，核对各段均值、脚接触时的滑动速度、终止记录与步号连续性。用 `--export playback.json` 可导出网页同步回放需要的 50 Hz 速度与接触序列。
+[复算脚本](scripts/check_replays.py)读取 3 条轨迹的 2,500 步记录，逐步重建指令方向与速度，独立计算投影速度和速度误差。它还调用[评估器](code/eval_t800_steering.py)的同一套统计函数，复核 11 段指令的躯干姿态、足部离地高度、支撑比例和触地滑移。脚没有触地时，该脚的滑移均值记为空。直行和两个转向序列按各自的指令顺序校验。
+
+```bash
+python scripts/check_replays.py --export playback.json
+python -m unittest discover -s scripts -p "test_check_replays.py"
+```
+
+第一条导出网页播放器使用的 50 Hz 速度与足部接触序列。第二条用原记录检查重复指令、提前终止、方向互换和数值损坏。两条均只需 NumPy，无需仿真器或模型权重。
 
 | 同一策略 · model_36991 | 连续控制步 | 单脚支撑 | 全程投影均速 |
 | --- | ---: | ---: | ---: |

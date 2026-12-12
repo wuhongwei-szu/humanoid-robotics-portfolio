@@ -1,6 +1,6 @@
 # 关键代码
 
-复核已有结果用[离线检查脚本](../scripts/check_replays.py)。追踪训练及评估实现可从下面的适配代码进入。
+复核已有结果用[离线检查脚本](../scripts/check_replays.py)。评估脚本仅在实际启动仿真时导入 MjLab 和 PyTorch。`summarize_segment` 接收仿真逐步记录，`summarize_columns` 负责计算实时和离线共用的统计量。使用相同名称的多段指令会按时间段分别计分，提前终止时保留最后一段实际观测到的步数。
 
 - [pipeline](pipeline/)：原GVHMR→GMR→BeyondMimic管线的源码固定、环境及数据检查工具。
 
